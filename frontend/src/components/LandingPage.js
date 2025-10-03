@@ -1,6 +1,5 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import Footer from "./Footer";
 import "./styles/LandingPage.css";
 
 const LandingPage = () => {
@@ -83,9 +82,6 @@ const LandingPage = () => {
           </div>
         </div>
       </div>
-
-      {/* Footer Component */}
-      <Footer />
     </div>
   );
 };
