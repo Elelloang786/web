@@ -43,12 +43,19 @@ const LecturerDashboard = () => {
   const { user } = useAuth()
   const [searchReports, setSearchReports] = useState("")
   const [searchChallenges, setSearchChallenges] = useState("")
+  const [activeTab, setActiveTab] = useState("assignments")
+  const [timetable, setTimetable] = useState([])
+  const [searchTimetable, setSearchTimetable] = useState("")
 
   useEffect(() => {
     fetchAssignments()
     fetchReports()
     fetchFaculties()
     fetchChallenges()
+    const savedTimetable = localStorage.getItem("lecturer_timetable")
+    if (savedTimetable) {
+      setTimetable(JSON.parse(savedTimetable))
+    }
   }, [])
 
   const fetchAssignments = async () => {
@@ -280,6 +287,84 @@ const LecturerDashboard = () => {
     XLSX.writeFile(workbook, `Lecturer_Challenges_${new Date().toISOString().split("T")[0]}.xlsx`)
   }
 
+  const generateTimetable = () => {
+    if (assignments.length === 0) {
+      alert("No modules assigned to generate timetable")
+      return
+    }
+
+    const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+    const timeSlots = [
+      { start: "08:00", end: "10:00", label: "08:00 - 10:00" },
+      { start: "10:00", end: "12:00", label: "10:00 - 12:00" },
+      { start: "14:00", end: "16:00", label: "14:00 - 16:00" },
+      { start: "16:00", end: "18:00", label: "16:00 - 18:00" },
+    ]
+
+    const venues = [
+      "Room 101",
+      "Room 102",
+      "Room 201",
+      "Room 202",
+      "Lab A",
+      "Lab B",
+      "Lecture Hall 1",
+      "Lecture Hall 2",
+    ]
+
+    const generatedTimetable = []
+    let assignmentIndex = 0
+
+    for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
+      const slotsPerDay = Math.min(timeSlots.length, Math.ceil(assignments.length / days.length))
+
+      for (let slotIndex = 0; slotIndex < slotsPerDay && assignmentIndex < assignments.length; slotIndex++) {
+        const assignment = assignments[assignmentIndex]
+        const timeSlot = timeSlots[slotIndex]
+        const venue = venues[assignmentIndex % venues.length]
+
+        generatedTimetable.push({
+          id: `${dayIndex}-${slotIndex}`,
+          day: days[dayIndex],
+          time: timeSlot.label,
+          module_name: assignment.module_name,
+          program_name: assignment.program_name,
+          program_code: assignment.program_code,
+          venue: venue,
+          assigned_by: assignment.assigned_by_name,
+        })
+
+        assignmentIndex++
+      }
+    }
+
+    setTimetable(generatedTimetable)
+    localStorage.setItem("lecturer_timetable", JSON.stringify(generatedTimetable))
+    alert("Timetable generated successfully!")
+  }
+
+  const exportTimetableToExcel = () => {
+    if (timetable.length === 0) {
+      alert("No timetable to export. Please generate a timetable first.")
+      return
+    }
+
+    const exportData = timetable.map((entry) => ({
+      Day: entry.day,
+      Time: entry.time,
+      Module: entry.module_name,
+      Program: entry.program_name,
+      "Program Code": entry.program_code,
+      Venue: entry.venue,
+      "Assigned By": entry.assigned_by,
+    }))
+
+    const worksheet = XLSX.utils.json_to_sheet(exportData)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Timetable")
+    XLSX.writeFile(workbook, `Lecturer_Timetable_${new Date().toISOString().split("T")[0]}.xlsx`)
+  }
+
   const filteredReports = reports.filter(
     (report) =>
       report.module_name?.toLowerCase().includes(searchReports.toLowerCase()) ||
@@ -294,6 +379,14 @@ const LecturerDashboard = () => {
       challenge.program_name?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
       challenge.challenge_type?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
       challenge.description?.toLowerCase().includes(searchChallenges.toLowerCase()),
+  )
+
+  const filteredTimetable = timetable.filter(
+    (entry) =>
+      entry.module_name?.toLowerCase().includes(searchTimetable.toLowerCase()) ||
+      entry.day?.toLowerCase().includes(searchTimetable.toLowerCase()) ||
+      entry.venue?.toLowerCase().includes(searchTimetable.toLowerCase()) ||
+      entry.program_name?.toLowerCase().includes(searchTimetable.toLowerCase()),
   )
 
   return (
@@ -318,40 +411,67 @@ const LecturerDashboard = () => {
         )}
       </div>
 
-      <div className="dashboard-content">
-        {/* My Assigned Modules Section */}
-        <div className="assignments-section">
-          <h2>My Assigned Modules</h2>
-          {assignments.length === 0 ? (
-            <div className="empty-state">
-              <p>You don't have any modules assigned yet. Please contact your program leader.</p>
-            </div>
-          ) : (
-            <div className="assignments-grid">
-              {assignments.map((assignment) => (
-                <div key={assignment.id} className="assignment-card">
-                  <div className="assignment-header">
-                    <h3>{assignment.module_name}</h3>
-                    <span className="program-badge">{assignment.program_code}</span>
-                  </div>
-                  <div className="assignment-details">
-                    <p>
-                      <strong>Program:</strong> {assignment.program_name}
-                    </p>
-                    <p>
-                      <strong>Assigned By:</strong> {assignment.assigned_by_name}
-                    </p>
-                    <p>
-                      <strong>Date Assigned:</strong> {new Date(assignment.assigned_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      <div className="dashboard-tabs">
+        <button
+          className={`tab-button ${activeTab === "assignments" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("assignments")}
+        >
+          📚 My Modules
+        </button>
+        <button
+          className={`tab-button ${activeTab === "reports" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("reports")}
+        >
+          📊 My Reports
+        </button>
+        <button
+          className={`tab-button ${activeTab === "challenges" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("challenges")}
+        >
+          🎯 Challenges
+        </button>
+        <button
+          className={`tab-button ${activeTab === "timetable" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("timetable")}
+        >
+          📅 My Timetable
+        </button>
+      </div>
 
-        {/* Report Form Modal */}
+      <div className="dashboard-content">
+        {activeTab === "assignments" && (
+          <div className="assignments-section">
+            <h2>My Assigned Modules</h2>
+            {assignments.length === 0 ? (
+              <div className="empty-state">
+                <p>You don't have any modules assigned yet. Please contact your program leader.</p>
+              </div>
+            ) : (
+              <div className="assignments-grid">
+                {assignments.map((assignment) => (
+                  <div key={assignment.id} className="assignment-card">
+                    <div className="assignment-header">
+                      <h3>{assignment.module_name}</h3>
+                      <span className="program-badge">{assignment.program_code}</span>
+                    </div>
+                    <div className="assignment-details">
+                      <p>
+                        <strong>Program:</strong> {assignment.program_name}
+                      </p>
+                      <p>
+                        <strong>Assigned By:</strong> {assignment.assigned_by_name}
+                      </p>
+                      <p>
+                        <strong>Date Assigned:</strong> {new Date(assignment.assigned_at).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {showForm && (
           <div className="modal-overlay">
             <div className="modal-content">
@@ -530,7 +650,6 @@ const LecturerDashboard = () => {
           </div>
         )}
 
-        {/* Challenge Form Modal */}
         {showChallengeForm && (
           <div className="modal-overlay">
             <div className="modal-content">
@@ -637,170 +756,239 @@ const LecturerDashboard = () => {
           </div>
         )}
 
-        {/* My Reports Section */}
-        <div className="reports-section">
-          <div className="section-header">
-            <h2>My Lecture Reports</h2>
-            <div className="header-actions">
-              <input
-                type="text"
-                placeholder="Search reports..."
-                value={searchReports}
-                onChange={(e) => setSearchReports(e.target.value)}
-                className="search-input"
-              />
-              <button onClick={exportReportsToExcel} className="btn-export" disabled={reports.length === 0}>
-                📥 Export to Excel
-              </button>
-            </div>
-          </div>
-          {filteredReports.length === 0 ? (
-            <div className="empty-state">
-              <p>
-                {searchReports
-                  ? "No reports match your search."
-                  : 'No reports submitted yet. Click "New Report" to get started.'}
-              </p>
-            </div>
-          ) : (
-            <div className="reports-grid">
-              {filteredReports.map((report) => (
-                <div key={report.id} className="report-card">
-                  <div className="report-header">
-                    <h3>
-                      {report.module_name} - {report.program_name}
-                    </h3>
-                    <span className={`status-badge status-${report.status}`}>{report.status}</span>
-                  </div>
-                  <div className="report-details">
-                    <p>
-                      <strong>Date:</strong> {new Date(report.date_of_lecture).toLocaleDateString()}
-                    </p>
-                    <p>
-                      <strong>Week:</strong> {report.week_of_reporting}
-                    </p>
-                    {report.student_name && (
-                      <p>
-                        <strong>Student Name:</strong> {report.student_name}
-                      </p>
-                    )}
-                    {report.student_number && (
-                      <p>
-                        <strong>Student Number:</strong> {report.student_number}
-                      </p>
-                    )}
-                    <p>
-                      <strong>Attendance:</strong> {report.actual_students_present}/{report.total_registered_students}
-                    </p>
-                    <p>
-                      <strong>Venue:</strong> {report.venue}
-                    </p>
-                    <p>
-                      <strong>Time:</strong> {report.scheduled_time}
-                    </p>
-                    <p>
-                      <strong>Topic:</strong> {report.topic_taught}
-                    </p>
-                    {report.principal_feedback && (
-                      <div className="feedback-section">
-                        <h4>Principal Feedback:</h4>
-                        <p>{report.principal_feedback}</p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="report-content">
-                    <p>
-                      <strong>Learning Outcomes:</strong> {report.learning_outcomes}
-                    </p>
-                    <p>
-                      <strong>Recommendations:</strong> {report.recommendations}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Challenges Section */}
-        <div className="challenges-section">
-          <div className="section-header">
-            <h2>Teaching Challenges</h2>
-            <div className="header-actions">
-              <input
-                type="text"
-                placeholder="Search challenges..."
-                value={searchChallenges}
-                onChange={(e) => setSearchChallenges(e.target.value)}
-                className="search-input"
-              />
-              <button onClick={exportChallengesToExcel} className="btn-export" disabled={challenges.length === 0}>
-                📥 Export to Excel
-              </button>
-              {assignments.length > 0 && (
-                <button className="btn-secondary" onClick={() => setShowChallengeForm(true)}>
-                  + Report New Challenge
+        {activeTab === "reports" && (
+          <div className="reports-section">
+            <div className="section-header">
+              <h2>My Lecture Reports</h2>
+              <div className="header-actions">
+                <input
+                  type="text"
+                  placeholder="Search reports..."
+                  value={searchReports}
+                  onChange={(e) => setSearchReports(e.target.value)}
+                  className="search-input"
+                />
+                <button onClick={exportReportsToExcel} className="btn-export" disabled={reports.length === 0}>
+                  📥 Export to Excel
                 </button>
-              )}
+              </div>
             </div>
+            {filteredReports.length === 0 ? (
+              <div className="empty-state">
+                <p>
+                  {searchReports
+                    ? "No reports match your search."
+                    : 'No reports submitted yet. Click "New Report" to get started.'}
+                </p>
+              </div>
+            ) : (
+              <div className="reports-grid">
+                {filteredReports.map((report) => (
+                  <div key={report.id} className="report-card">
+                    <div className="report-header">
+                      <h3>
+                        {report.module_name} - {report.program_name}
+                      </h3>
+                      <span className={`status-badge status-${report.status}`}>{report.status}</span>
+                    </div>
+                    <div className="report-details">
+                      <p>
+                        <strong>Date:</strong> {new Date(report.date_of_lecture).toLocaleDateString()}
+                      </p>
+                      <p>
+                        <strong>Week:</strong> {report.week_of_reporting}
+                      </p>
+                      {report.student_name && (
+                        <p>
+                          <strong>Student Name:</strong> {report.student_name}
+                        </p>
+                      )}
+                      {report.student_number && (
+                        <p>
+                          <strong>Student Number:</strong> {report.student_number}
+                        </p>
+                      )}
+                      <p>
+                        <strong>Attendance:</strong> {report.actual_students_present}/{report.total_registered_students}
+                      </p>
+                      <p>
+                        <strong>Venue:</strong> {report.venue}
+                      </p>
+                      <p>
+                        <strong>Time:</strong> {report.scheduled_time}
+                      </p>
+                      <p>
+                        <strong>Topic:</strong> {report.topic_taught}
+                      </p>
+                      {report.principal_feedback && (
+                        <div className="feedback-section">
+                          <h4>Principal Feedback:</h4>
+                          <p>{report.principal_feedback}</p>
+                        </div>
+                      )}
+                    </div>
+                    <div className="report-content">
+                      <p>
+                        <strong>Learning Outcomes:</strong> {report.learning_outcomes}
+                      </p>
+                      <p>
+                        <strong>Recommendations:</strong> {report.recommendations}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          {filteredChallenges.length === 0 ? (
-            <div className="empty-state">
-              <p>
-                {searchChallenges
-                  ? "No challenges match your search."
-                  : 'No challenges reported yet. Click "Report Challenge" to document any teaching challenges.'}
-              </p>
+        )}
+
+        {activeTab === "challenges" && (
+          <div className="challenges-section">
+            <div className="section-header">
+              <h2>Teaching Challenges</h2>
+              <div className="header-actions">
+                <input
+                  type="text"
+                  placeholder="Search challenges..."
+                  value={searchChallenges}
+                  onChange={(e) => setSearchChallenges(e.target.value)}
+                  className="search-input"
+                />
+                <button onClick={exportChallengesToExcel} className="btn-export" disabled={challenges.length === 0}>
+                  📥 Export to Excel
+                </button>
+                {assignments.length > 0 && (
+                  <button className="btn-secondary" onClick={() => setShowChallengeForm(true)}>
+                    + Report New Challenge
+                  </button>
+                )}
+              </div>
             </div>
-          ) : (
-            <div className="challenges-grid">
-              {filteredChallenges.map((challenge) => (
-                <div key={challenge.id} className="challenge-card">
-                  <div className="challenge-header">
-                    <h3>
-                      {challenge.module_name} - {challenge.challenge_type}
-                    </h3>
-                    <div className="challenge-meta">
-                      <span className={`status-badge status-${challenge.status}`}>{challenge.status}</span>
-                      <span className="date-badge">{new Date(challenge.submitted_date).toLocaleDateString()}</span>
+            {filteredChallenges.length === 0 ? (
+              <div className="empty-state">
+                <p>
+                  {searchChallenges
+                    ? "No challenges match your search."
+                    : 'No challenges reported yet. Click "Report Challenge" to document any teaching challenges.'}
+                </p>
+              </div>
+            ) : (
+              <div className="challenges-grid">
+                {filteredChallenges.map((challenge) => (
+                  <div key={challenge.id} className="challenge-card">
+                    <div className="challenge-header">
+                      <h3>
+                        {challenge.module_name} - {challenge.challenge_type}
+                      </h3>
+                      <div className="challenge-meta">
+                        <span className={`status-badge status-${challenge.status}`}>{challenge.status}</span>
+                        <span className="date-badge">{new Date(challenge.submitted_date).toLocaleDateString()}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="challenge-details">
-                    <p>
-                      <strong>Program:</strong> {challenge.program_name}
-                    </p>
-                    <p>
-                      <strong>Type:</strong>
-                      <span className={`type-badge type-${challenge.challenge_type}`}>{challenge.challenge_type}</span>
-                    </p>
-                  </div>
-                  <div className="challenge-content">
-                    <div className="content-section">
-                      <h4>Description:</h4>
-                      <p>{challenge.description}</p>
+                    <div className="challenge-details">
+                      <p>
+                        <strong>Program:</strong> {challenge.program_name}
+                      </p>
+                      <p>
+                        <strong>Type:</strong>
+                        <span className={`type-badge type-${challenge.challenge_type}`}>
+                          {challenge.challenge_type}
+                        </span>
+                      </p>
                     </div>
-                    <div className="content-section">
-                      <h4>Impact:</h4>
-                      <p>{challenge.impact}</p>
-                    </div>
-                    {challenge.proposed_solution && (
+                    <div className="challenge-content">
                       <div className="content-section">
-                        <h4>Proposed Solution:</h4>
-                        <p>{challenge.proposed_solution}</p>
+                        <h4>Description:</h4>
+                        <p>{challenge.description}</p>
                       </div>
-                    )}
-                    {challenge.admin_feedback && (
-                      <div className="feedback-section">
-                        <h4>Admin Feedback:</h4>
-                        <p>{challenge.admin_feedback}</p>
+                      <div className="content-section">
+                        <h4>Impact:</h4>
+                        <p>{challenge.impact}</p>
                       </div>
-                    )}
+                      {challenge.proposed_solution && (
+                        <div className="content-section">
+                          <h4>Proposed Solution:</h4>
+                          <p>{challenge.proposed_solution}</p>
+                        </div>
+                      )}
+                      {challenge.admin_feedback && (
+                        <div className="feedback-section">
+                          <h4>Admin Feedback:</h4>
+                          <p>{challenge.admin_feedback}</p>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "timetable" && (
+          <div className="tab-content">
+            <div className="section-header">
+              <h2>My Teaching Timetable</h2>
+              <p className="section-subtitle">View your weekly teaching schedule</p>
+              <div className="header-actions">
+                <input
+                  type="text"
+                  placeholder="Search timetable..."
+                  value={searchTimetable}
+                  onChange={(e) => setSearchTimetable(e.target.value)}
+                  className="search-input"
+                />
+                <button onClick={generateTimetable} className="btn-primary" disabled={assignments.length === 0}>
+                  🔄 Generate Timetable
+                </button>
+                <button onClick={exportTimetableToExcel} className="btn-export" disabled={timetable.length === 0}>
+                  📥 Export to Excel
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+
+            {assignments.length === 0 ? (
+              <div className="empty-state">
+                <p>No modules assigned yet. Please contact your program leader to get module assignments.</p>
+              </div>
+            ) : timetable.length === 0 ? (
+              <div className="empty-state">
+                <p>No timetable generated yet. Click "Generate Timetable" to create your teaching schedule.</p>
+              </div>
+            ) : (
+              <div className="timetable-container">
+                <div className="timetable-grid">
+                  {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].map((day) => (
+                    <div key={day} className="timetable-day">
+                      <h3 className="day-header">{day}</h3>
+                      <div className="day-schedule">
+                        {filteredTimetable
+                          .filter((entry) => entry.day === day)
+                          .sort((a, b) => a.time.localeCompare(b.time))
+                          .map((entry) => (
+                            <div key={entry.id} className="timetable-entry">
+                              <div className="entry-time">{entry.time}</div>
+                              <div className="entry-details">
+                                <h4>{entry.module_name}</h4>
+                                <p className="entry-program">
+                                  {entry.program_name} ({entry.program_code})
+                                </p>
+                                <p className="entry-venue">📍 {entry.venue}</p>
+                                <p className="entry-assigned">Assigned by: {entry.assigned_by}</p>
+                              </div>
+                            </div>
+                          ))}
+                        {filteredTimetable.filter((entry) => entry.day === day).length === 0 && (
+                          <div className="no-classes">No classes scheduled</div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

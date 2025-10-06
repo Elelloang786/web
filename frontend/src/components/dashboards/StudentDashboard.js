@@ -27,6 +27,8 @@ const StudentDashboard = () => {
   })
   const [searchReports, setSearchReports] = useState("")
   const [searchChallenges, setSearchChallenges] = useState("")
+  const [timetable, setTimetable] = useState([])
+  const [searchTimetable, setSearchTimetable] = useState("")
 
   useEffect(() => {
     fetchStudentData()
@@ -221,6 +223,92 @@ const StudentDashboard = () => {
     XLSX.writeFile(workbook, `Student_Challenges_${new Date().toISOString().split("T")[0]}.xlsx`)
   }
 
+  const generateTimetable = () => {
+    if (modules.length === 0) {
+      alert("No modules available to generate timetable")
+      return
+    }
+
+    const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+    const timeSlots = [
+      { start: "08:00", end: "10:00", label: "08:00 - 10:00" },
+      { start: "10:00", end: "12:00", label: "10:00 - 12:00" },
+      { start: "14:00", end: "16:00", label: "14:00 - 16:00" },
+      { start: "16:00", end: "18:00", label: "16:00 - 18:00" },
+    ]
+
+    const venues = [
+      "Room 101",
+      "Room 102",
+      "Room 201",
+      "Room 202",
+      "Lab A",
+      "Lab B",
+      "Lecture Hall 1",
+      "Lecture Hall 2",
+    ]
+
+    const generatedTimetable = []
+    let moduleIndex = 0
+
+    // Distribute modules across days and time slots
+    for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
+      const slotsPerDay = Math.min(timeSlots.length, Math.ceil(modules.length / days.length))
+
+      for (let slotIndex = 0; slotIndex < slotsPerDay && moduleIndex < modules.length; slotIndex++) {
+        const module = modules[moduleIndex]
+        const timeSlot = timeSlots[slotIndex]
+        const venue = venues[moduleIndex % venues.length]
+
+        generatedTimetable.push({
+          id: `${dayIndex}-${slotIndex}`,
+          day: days[dayIndex],
+          time: timeSlot.label,
+          module_name: module.module_name,
+          program_name: module.program_name,
+          program_code: module.program_code,
+          venue: venue,
+          faculty_name: module.faculty_name,
+        })
+
+        moduleIndex++
+      }
+    }
+
+    setTimetable(generatedTimetable)
+    localStorage.setItem("student_timetable", JSON.stringify(generatedTimetable))
+    alert("Timetable generated successfully!")
+  }
+
+  const exportTimetableToExcel = () => {
+    if (timetable.length === 0) {
+      alert("No timetable to export. Please generate a timetable first.")
+      return
+    }
+
+    const exportData = timetable.map((entry) => ({
+      Day: entry.day,
+      Time: entry.time,
+      Module: entry.module_name,
+      Program: entry.program_name,
+      "Program Code": entry.program_code,
+      Venue: entry.venue,
+      Faculty: entry.faculty_name,
+    }))
+
+    const worksheet = XLSX.utils.json_to_sheet(exportData)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Timetable")
+    XLSX.writeFile(workbook, `Student_Timetable_${new Date().toISOString().split("T")[0]}.xlsx`)
+  }
+
+  useEffect(() => {
+    const savedTimetable = localStorage.getItem("student_timetable")
+    if (savedTimetable) {
+      setTimetable(JSON.parse(savedTimetable))
+    }
+  }, [])
+
   const filteredReports = reports.filter(
     (report) =>
       report.module_name?.toLowerCase().includes(searchReports.toLowerCase()) ||
@@ -234,6 +322,14 @@ const StudentDashboard = () => {
       challenge.title?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
       challenge.module_name?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
       challenge.description?.toLowerCase().includes(searchChallenges.toLowerCase()),
+  )
+
+  const filteredTimetable = timetable.filter(
+    (entry) =>
+      entry.module_name?.toLowerCase().includes(searchTimetable.toLowerCase()) ||
+      entry.day?.toLowerCase().includes(searchTimetable.toLowerCase()) ||
+      entry.venue?.toLowerCase().includes(searchTimetable.toLowerCase()) ||
+      entry.program_name?.toLowerCase().includes(searchTimetable.toLowerCase()),
   )
 
   if (loading) return <div className="dashboard-loading">Loading your dashboard...</div>
@@ -293,6 +389,12 @@ const StudentDashboard = () => {
           onClick={() => setActiveTab("challenges")}
         >
           🎯 My Challenges
+        </button>
+        <button
+          className={`tab-button ${activeTab === "timetable" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("timetable")}
+        >
+          📅 My Timetable
         </button>
       </div>
 
@@ -626,6 +728,74 @@ const StudentDashboard = () => {
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {activeTab === "timetable" && (
+          <div className="tab-content">
+            <div className="section-header">
+              <h2>My Class Timetable</h2>
+              <p className="section-subtitle">View your weekly class schedule</p>
+              <div className="header-actions">
+                <input
+                  type="text"
+                  placeholder="Search timetable..."
+                  value={searchTimetable}
+                  onChange={(e) => setSearchTimetable(e.target.value)}
+                  className="search-input"
+                />
+                <button onClick={generateTimetable} className="btn-primary" disabled={modules.length === 0}>
+                  🔄 Generate Timetable
+                </button>
+                <button onClick={exportTimetableToExcel} className="btn-export" disabled={timetable.length === 0}>
+                  📥 Export to Excel
+                </button>
+              </div>
+            </div>
+
+            {!hasProgram ? (
+              <div className="empty-state">
+                <div className="no-program-message">
+                  <h3>📝 Program Enrollment Required</h3>
+                  <p>You need to be enrolled in a program to generate a timetable.</p>
+                </div>
+              </div>
+            ) : timetable.length === 0 ? (
+              <div className="empty-state">
+                <p>No timetable generated yet. Click "Generate Timetable" to create your class schedule.</p>
+              </div>
+            ) : (
+              <div className="timetable-container">
+                <div className="timetable-grid">
+                  {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].map((day) => (
+                    <div key={day} className="timetable-day">
+                      <h3 className="day-header">{day}</h3>
+                      <div className="day-schedule">
+                        {filteredTimetable
+                          .filter((entry) => entry.day === day)
+                          .sort((a, b) => a.time.localeCompare(b.time))
+                          .map((entry) => (
+                            <div key={entry.id} className="timetable-entry">
+                              <div className="entry-time">{entry.time}</div>
+                              <div className="entry-details">
+                                <h4>{entry.module_name}</h4>
+                                <p className="entry-program">
+                                  {entry.program_name} ({entry.program_code})
+                                </p>
+                                <p className="entry-venue">📍 {entry.venue}</p>
+                                <p className="entry-faculty">{entry.faculty_name}</p>
+                              </div>
+                            </div>
+                          ))}
+                        {filteredTimetable.filter((entry) => entry.day === day).length === 0 && (
+                          <div className="no-classes">No classes scheduled</div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
