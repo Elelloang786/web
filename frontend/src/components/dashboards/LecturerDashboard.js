@@ -4,18 +4,14 @@ import { useState, useEffect } from "react"
 import { useAuth } from "../../contexts/AuthContext"
 import API from "../../api"
 import "../styles/dashboards.css"
+import * as XLSX from "xlsx"
 
 const LecturerDashboard = () => {
   const [reports, setReports] = useState([])
   const [assignments, setAssignments] = useState([])
   const [challenges, setChallenges] = useState([])
-  const [timetable, setTimetable] = useState([])
-  const [attendance, setAttendance] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [showChallengeForm, setShowChallengeForm] = useState(false)
-  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
-  const [selectedSlot, setSelectedSlot] = useState(null)
-  const [attendanceData, setAttendanceData] = useState([])
   const [formData, setFormData] = useState({
     faculty_id: "",
     module_id: "",
@@ -44,15 +40,15 @@ const LecturerDashboard = () => {
   })
   const [faculties, setFaculties] = useState([])
   const [programs, setPrograms] = useState([])
-  const [activeTab, setActiveTab] = useState("overview")
   const { user } = useAuth()
+  const [searchReports, setSearchReports] = useState("")
+  const [searchChallenges, setSearchChallenges] = useState("")
 
   useEffect(() => {
     fetchAssignments()
     fetchReports()
     fetchFaculties()
     fetchChallenges()
-    fetchTimetable()
   }, [])
 
   const fetchAssignments = async () => {
@@ -103,29 +99,6 @@ const LecturerDashboard = () => {
       setChallenges(myChallenges)
     } catch (error) {
       console.error("Error fetching challenges:", error)
-    }
-  }
-
-  const fetchTimetable = async () => {
-    try {
-      const res = await API.get("/timetable/lecturer")
-      console.log("Lecturer timetable data:", res.data)
-      setTimetable(res.data)
-    } catch (error) {
-      console.error("Error fetching timetable:", error)
-    }
-  }
-
-  const fetchAttendance = async (slotId, date = null) => {
-    try {
-      let url = `/timetable/${slotId}/attendance`
-      if (date) {
-        url += `?date=${date}`
-      }
-      const res = await API.get(url)
-      setAttendanceData(res.data)
-    } catch (error) {
-      console.error("Error fetching attendance:", error)
     }
   }
 
@@ -252,83 +225,82 @@ const LecturerDashboard = () => {
     }
   }
 
-  const handleMarkAttendance = async (slotId) => {
-    const slot = timetable.find(s => s.id === slotId)
-    setSelectedSlot(slot)
-    await fetchAttendance(slotId, new Date().toISOString().split('T')[0])
-    setShowAttendanceModal(true)
-  }
-
-  const handleAttendanceSubmit = async (studentId, status, notes = "") => {
-    try {
-      await API.post(`/timetable/${selectedSlot.id}/attendance`, {
-        student_id: studentId,
-        attendance_date: new Date().toISOString().split('T')[0],
-        status,
-        notes
-      })
-      alert("Attendance marked successfully!")
-      fetchAttendance(selectedSlot.id, new Date().toISOString().split('T')[0])
-    } catch (error) {
-      console.error("Error marking attendance:", error)
-      alert("Failed to mark attendance")
-    }
-  }
-
-  const getDayName = (dayNumber) => {
-    const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    return days[dayNumber - 1] || `Day ${dayNumber}`
-  }
-
-  const groupTimetableByDay = () => {
-    const grouped = {}
-    timetable.forEach(slot => {
-      if (!grouped[slot.day_of_week]) {
-        grouped[slot.day_of_week] = []
-      }
-      grouped[slot.day_of_week].push(slot)
-    })
-    
-    Object.keys(grouped).forEach(day => {
-      grouped[day].sort((a, b) => a.start_time.localeCompare(b.start_time))
-    })
-    
-    return grouped
-  }
-
-  const getAttendanceStats = () => {
-    const today = new Date().toISOString().split('T')[0]
-    const todayAttendance = attendanceData.filter(a => a.attendance_date === today)
-    const presentCount = todayAttendance.filter(a => a.status === 'present').length
-    const totalCount = todayAttendance.length
-    
-    return {
-      presentCount,
-      totalCount,
-      attendanceRate: totalCount > 0 ? ((presentCount / totalCount) * 100).toFixed(1) : 0
-    }
-  }
-
   const myModules = getMyModules()
 
-  // Stats for dashboard overview
-  const dashboardStats = {
-    totalModules: myModules.length,
-    totalReports: reports.length,
-    pendingChallenges: challenges.filter(c => c.status === 'pending').length,
-    todayClasses: timetable.filter(slot => {
-      const today = new Date().getDay() || 7
-      return slot.day_of_week === today
-    }).length
+  const exportReportsToExcel = () => {
+    if (reports.length === 0) {
+      alert("No reports to export")
+      return
+    }
+
+    const exportData = reports.map((report) => ({
+      Module: report.module_name,
+      Program: report.program_name,
+      Date: new Date(report.date_of_lecture).toLocaleDateString(),
+      Week: report.week_of_reporting,
+      "Student Name": report.student_name || "N/A",
+      "Student Number": report.student_number || "N/A",
+      Attendance: `${report.actual_students_present}/${report.total_registered_students}`,
+      Venue: report.venue,
+      Time: report.scheduled_time,
+      Topic: report.topic_taught,
+      "Learning Outcomes": report.learning_outcomes,
+      Recommendations: report.recommendations,
+      "Principal Feedback": report.principal_feedback || "No feedback yet",
+      Status: report.status,
+    }))
+
+    const worksheet = XLSX.utils.json_to_sheet(exportData)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Reports")
+    XLSX.writeFile(workbook, `Lecturer_Reports_${new Date().toISOString().split("T")[0]}.xlsx`)
   }
+
+  const exportChallengesToExcel = () => {
+    if (challenges.length === 0) {
+      alert("No challenges to export")
+      return
+    }
+
+    const exportData = challenges.map((challenge) => ({
+      Module: challenge.module_name,
+      Program: challenge.program_name,
+      Type: challenge.challenge_type,
+      Description: challenge.description,
+      Impact: challenge.impact,
+      "Proposed Solution": challenge.proposed_solution || "N/A",
+      Status: challenge.status,
+      Submitted: new Date(challenge.submitted_date).toLocaleDateString(),
+      "Admin Feedback": challenge.admin_feedback || "No feedback yet",
+    }))
+
+    const worksheet = XLSX.utils.json_to_sheet(exportData)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Challenges")
+    XLSX.writeFile(workbook, `Lecturer_Challenges_${new Date().toISOString().split("T")[0]}.xlsx`)
+  }
+
+  const filteredReports = reports.filter(
+    (report) =>
+      report.module_name?.toLowerCase().includes(searchReports.toLowerCase()) ||
+      report.program_name?.toLowerCase().includes(searchReports.toLowerCase()) ||
+      report.topic_taught?.toLowerCase().includes(searchReports.toLowerCase()) ||
+      report.venue?.toLowerCase().includes(searchReports.toLowerCase()),
+  )
+
+  const filteredChallenges = challenges.filter(
+    (challenge) =>
+      challenge.module_name?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
+      challenge.program_name?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
+      challenge.challenge_type?.toLowerCase().includes(searchChallenges.toLowerCase()) ||
+      challenge.description?.toLowerCase().includes(searchChallenges.toLowerCase()),
+  )
 
   return (
     <div className="dashboard-container">
       <div className="dashboard-header">
-        <div className="header-content">
-          <h1>Lecturer Dashboard</h1>
-          <p>Welcome, {user?.name}. Manage your assigned modules, timetable, and submit lecture reports</p>
-        </div>
+        <h1>Lecturer Dashboard</h1>
+        <p>Welcome, {user?.name}. Manage your assigned modules and submit lecture reports</p>
 
         {assignments.length > 0 ? (
           <div className="header-actions">
@@ -346,418 +318,489 @@ const LecturerDashboard = () => {
         )}
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="dashboard-tabs">
-        <button 
-          className={`tab-button ${activeTab === "overview" ? "active" : ""}`}
-          onClick={() => setActiveTab("overview")}
-        >
-          Overview
-        </button>
-        <button 
-          className={`tab-button ${activeTab === "timetable" ? "active" : ""}`}
-          onClick={() => setActiveTab("timetable")}
-        >
-          Timetable
-        </button>
-        <button 
-          className={`tab-button ${activeTab === "reports" ? "active" : ""}`}
-          onClick={() => setActiveTab("reports")}
-        >
-          Reports
-        </button>
-        <button 
-          className={`tab-button ${activeTab === "challenges" ? "active" : ""}`}
-          onClick={() => setActiveTab("challenges")}
-        >
-          Challenges
-        </button>
-        <button 
-          className={`tab-button ${activeTab === "modules" ? "active" : ""}`}
-          onClick={() => setActiveTab("modules")}
-        >
-          My Modules
-        </button>
-      </div>
-
       <div className="dashboard-content">
-        {/* Overview Tab */}
-        {activeTab === "overview" && (
-          <div className="overview-tab">
-            {/* Stats Cards */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon">📚</div>
-                <div className="stat-content">
-                  <h3>{dashboardStats.totalModules}</h3>
-                  <p>Assigned Modules</p>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon">📊</div>
-                <div className="stat-content">
-                  <h3>{dashboardStats.totalReports}</h3>
-                  <p>Reports Submitted</p>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon">⚠️</div>
-                <div className="stat-content">
-                  <h3>{dashboardStats.pendingChallenges}</h3>
-                  <p>Pending Challenges</p>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon">🕒</div>
-                <div className="stat-content">
-                  <h3>{dashboardStats.todayClasses}</h3>
-                  <p>Today's Classes</p>
-                </div>
-              </div>
+        {/* My Assigned Modules Section */}
+        <div className="assignments-section">
+          <h2>My Assigned Modules</h2>
+          {assignments.length === 0 ? (
+            <div className="empty-state">
+              <p>You don't have any modules assigned yet. Please contact your program leader.</p>
             </div>
-
-            {/* Quick Actions */}
-            <div className="quick-actions-section">
-              <h2>Quick Actions</h2>
-              <div className="quick-actions-grid">
-                <button className="quick-action-card" onClick={() => setShowForm(true)}>
-                  <div className="action-icon">📝</div>
-                  <h3>Submit Report</h3>
-                  <p>Create a new lecture report</p>
-                </button>
-                <button className="quick-action-card" onClick={() => setShowChallengeForm(true)}>
-                  <div className="action-icon">🚨</div>
-                  <h3>Report Challenge</h3>
-                  <p>Document teaching challenges</p>
-                </button>
-                <button className="quick-action-card" onClick={() => setActiveTab("timetable")}>
-                  <div className="action-icon">📅</div>
-                  <h3>View Timetable</h3>
-                  <p>Check your schedule</p>
-                </button>
-                <button className="quick-action-card" onClick={() => setActiveTab("modules")}>
-                  <div className="action-icon">📖</div>
-                  <h3>My Modules</h3>
-                  <p>View assigned modules</p>
-                </button>
-              </div>
-            </div>
-
-            {/* Recent Activity */}
-            <div className="recent-activity-section">
-              <div className="section-header">
-                <h2>Recent Activity</h2>
-              </div>
-              <div className="activity-grid">
-                {/* Recent Reports */}
-                <div className="activity-column">
-                  <h3>Recent Reports</h3>
-                  {reports.slice(0, 3).map((report) => (
-                    <div key={report.id} className="activity-item">
-                      <div className="activity-icon">📊</div>
-                      <div className="activity-content">
-                        <p><strong>{report.module_name}</strong></p>
-                        <p>{new Date(report.date_of_lecture).toLocaleDateString()}</p>
-                      </div>
-                    </div>
-                  ))}
-                  {reports.length === 0 && (
-                    <p className="no-activity">No reports submitted yet</p>
-                  )}
-                </div>
-
-                {/* Recent Challenges */}
-                <div className="activity-column">
-                  <h3>Recent Challenges</h3>
-                  {challenges.slice(0, 3).map((challenge) => (
-                    <div key={challenge.id} className="activity-item">
-                      <div className="activity-icon">⚠️</div>
-                      <div className="activity-content">
-                        <p><strong>{challenge.challenge_type}</strong></p>
-                        <p>{challenge.module_name}</p>
-                      </div>
-                    </div>
-                  ))}
-                  {challenges.length === 0 && (
-                    <p className="no-activity">No challenges reported</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Timetable Tab */}
-        {activeTab === "timetable" && (
-          <div className="timetable-section">
-            <div className="section-header">
-              <h2>My Weekly Timetable</h2>
-              <p className="section-subtitle">View your teaching schedule and manage attendance</p>
-            </div>
-
-            {timetable.length === 0 ? (
-              <div className="empty-state">
-                <p>No timetable slots found. Your schedule will appear here once it's set up by your program leader.</p>
-              </div>
-            ) : (
-              <div className="timetable-container">
-                {Object.entries(groupTimetableByDay()).map(([day, slots]) => (
-                  <div key={day} className="timetable-day">
-                    <h3 className="day-header">{getDayName(parseInt(day))}</h3>
-                    <div className="time-slots">
-                      {slots.map((slot) => (
-                        <div key={slot.id} className="time-slot">
-                          <div className="slot-time">
-                            {slot.start_time} - {slot.end_time}
-                          </div>
-                          <div className="slot-details">
-                            <h4>{slot.module_name}</h4>
-                            <p className="slot-type">{slot.slot_type}</p>
-                            <p className="slot-venue">📍 {slot.venue}</p>
-                            <p className="slot-program">{slot.program_name}</p>
-                            <p className="slot-students">👥 {slot.total_students || 0} students</p>
-                          </div>
-                          <div className="slot-actions">
-                            <button 
-                              className="btn-primary btn-small"
-                              onClick={() => handleMarkAttendance(slot.id)}
-                            >
-                              Mark Attendance
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+          ) : (
+            <div className="assignments-grid">
+              {assignments.map((assignment) => (
+                <div key={assignment.id} className="assignment-card">
+                  <div className="assignment-header">
+                    <h3>{assignment.module_name}</h3>
+                    <span className="program-badge">{assignment.program_code}</span>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Reports Tab */}
-        {activeTab === "reports" && (
-          <div className="reports-section">
-            <div className="section-header">
-              <h2>My Lecture Reports</h2>
-              {assignments.length > 0 && (
-                <button className="btn-primary" onClick={() => setShowForm(true)}>
-                  + New Report
-                </button>
-              )}
-            </div>
-            
-            {reports.length === 0 ? (
-              <div className="empty-state">
-                <p>No reports submitted yet. Click "New Report" to get started.</p>
-              </div>
-            ) : (
-              <div className="reports-grid">
-                {reports.map((report) => (
-                  <div key={report.id} className="report-card">
-                    <div className="report-header">
-                      <h3>
-                        {report.module_name} - {report.program_name}
-                      </h3>
-                      <span className={`status-badge status-${report.status}`}>{report.status}</span>
-                    </div>
-                    <div className="report-details">
-                      <p>
-                        <strong>Date:</strong> {new Date(report.date_of_lecture).toLocaleDateString()}
-                      </p>
-                      <p>
-                        <strong>Week:</strong> {report.week_of_reporting}
-                      </p>
-                      {report.student_name && (
-                        <p>
-                          <strong>Student Name:</strong> {report.student_name}
-                        </p>
-                      )}
-                      {report.student_number && (
-                        <p>
-                          <strong>Student Number:</strong> {report.student_number}
-                        </p>
-                      )}
-                      <p>
-                        <strong>Attendance:</strong> {report.actual_students_present}/{report.total_registered_students}
-                      </p>
-                      <p>
-                        <strong>Venue:</strong> {report.venue}
-                      </p>
-                      <p>
-                        <strong>Time:</strong> {report.scheduled_time}
-                      </p>
-                      <p>
-                        <strong>Topic:</strong> {report.topic_taught}
-                      </p>
-                      {report.principal_feedback && (
-                        <div className="feedback-section">
-                          <h4>Principal Feedback:</h4>
-                          <p>{report.principal_feedback}</p>
-                        </div>
-                      )}
-                    </div>
-                    <div className="report-content">
-                      <p>
-                        <strong>Learning Outcomes:</strong> {report.learning_outcomes}
-                      </p>
-                      <p>
-                        <strong>Recommendations:</strong> {report.recommendations}
-                      </p>
-                    </div>
+                  <div className="assignment-details">
+                    <p>
+                      <strong>Program:</strong> {assignment.program_name}
+                    </p>
+                    <p>
+                      <strong>Assigned By:</strong> {assignment.assigned_by_name}
+                    </p>
+                    <p>
+                      <strong>Date Assigned:</strong> {new Date(assignment.assigned_at).toLocaleDateString()}
+                    </p>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Challenges Tab */}
-        {activeTab === "challenges" && (
-          <div className="challenges-section">
-            <div className="section-header">
-              <h2>Teaching Challenges</h2>
-              {assignments.length > 0 && (
-                <button className="btn-primary" onClick={() => setShowChallengeForm(true)}>
-                  + Report New Challenge
-                </button>
-              )}
+                </div>
+              ))}
             </div>
-            {challenges.length === 0 ? (
-              <div className="empty-state">
-                <p>No challenges reported yet. Click "Report Challenge" to document any teaching challenges.</p>
-              </div>
-            ) : (
-              <div className="challenges-grid">
-                {challenges.map((challenge) => (
-                  <div key={challenge.id} className="challenge-card">
-                    <div className="challenge-header">
-                      <h3>
-                        {challenge.module_name} - {challenge.challenge_type}
-                      </h3>
-                      <div className="challenge-meta">
-                        <span className={`status-badge status-${challenge.status}`}>{challenge.status}</span>
-                        <span className="date-badge">{new Date(challenge.submitted_date).toLocaleDateString()}</span>
-                      </div>
-                    </div>
-                    <div className="challenge-details">
-                      <p>
-                        <strong>Program:</strong> {challenge.program_name}
-                      </p>
-                      <p>
-                        <strong>Type:</strong>
-                        <span className={`type-badge type-${challenge.challenge_type}`}>{challenge.challenge_type}</span>
-                      </p>
-                    </div>
-                    <div className="challenge-content">
-                      <div className="content-section">
-                        <h4>Description:</h4>
-                        <p>{challenge.description}</p>
-                      </div>
-                      <div className="content-section">
-                        <h4>Impact:</h4>
-                        <p>{challenge.impact}</p>
-                      </div>
-                      {challenge.proposed_solution && (
-                        <div className="content-section">
-                          <h4>Proposed Solution:</h4>
-                          <p>{challenge.proposed_solution}</p>
-                        </div>
-                      )}
-                      {challenge.admin_feedback && (
-                        <div className="feedback-section">
-                          <h4>Admin Feedback:</h4>
-                          <p>{challenge.admin_feedback}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
-        {/* Modules Tab */}
-        {activeTab === "modules" && (
-          <div className="modules-section">
-            <div className="section-header">
-              <h2>My Assigned Modules</h2>
-            </div>
-            {assignments.length === 0 ? (
-              <div className="empty-state">
-                <p>You don't have any modules assigned yet. Please contact your program leader.</p>
-              </div>
-            ) : (
-              <div className="modules-grid">
-                {assignments.map((assignment) => (
-                  <div key={assignment.id} className="module-card">
-                    <div className="module-header">
-                      <h3>{assignment.module_name}</h3>
-                      <span className="program-badge">{assignment.program_code}</span>
-                    </div>
-                    <div className="module-details">
-                      <p>
-                        <strong>Program:</strong> {assignment.program_name}
-                      </p>
-                      <p>
-                        <strong>Assigned By:</strong> {assignment.assigned_by_name}
-                      </p>
-                      <p>
-                        <strong>Date Assigned:</strong> {new Date(assignment.assigned_at).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div className="module-stats">
-                      <div className="stat">
-                        <span className="stat-number">
-                          {reports.filter(r => r.module_id === assignment.module_id).length}
-                        </span>
-                        <span className="stat-label">Reports</span>
-                      </div>
-                      <div className="stat">
-                        <span className="stat-number">
-                          {challenges.filter(c => c.module_id === assignment.module_id).length}
-                        </span>
-                        <span className="stat-label">Challenges</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* All Modal Components (unchanged) */}
+        {/* Report Form Modal */}
         {showForm && (
           <div className="modal-overlay">
             <div className="modal-content">
               <h2>Submit Lecture Report</h2>
               <form onSubmit={handleSubmit}>
-                {/* Form content remains the same */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Module *</label>
+                    <select value={formData.module_id} onChange={(e) => handleModuleChange(e.target.value)} required>
+                      <option value="">Select Module</option>
+                      {myModules.map((module) => (
+                        <option key={module.id} value={module.id}>
+                          {module.name} ({module.program_code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Program</label>
+                    <input
+                      type="text"
+                      value={programs.find((p) => p.id == formData.program_id)?.program_name || ""}
+                      disabled
+                      placeholder="Auto-filled from module selection"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Week of Reporting *</label>
+                    <input
+                      type="text"
+                      value={formData.week_of_reporting}
+                      onChange={(e) => setFormData({ ...formData, week_of_reporting: e.target.value })}
+                      placeholder="e.g., Week 1, Semester 1"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Date of Lecture *</label>
+                    <input
+                      type="date"
+                      value={formData.date_of_lecture}
+                      onChange={(e) => setFormData({ ...formData, date_of_lecture: e.target.value })}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Student Name (Optional)</label>
+                    <input
+                      type="text"
+                      value={formData.student_name}
+                      onChange={(e) => setFormData({ ...formData, student_name: e.target.value })}
+                      placeholder="Enter student name if applicable"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Student Number (Optional)</label>
+                    <input
+                      type="text"
+                      value={formData.student_number}
+                      onChange={(e) => setFormData({ ...formData, student_number: e.target.value })}
+                      placeholder="Enter student ID/number if applicable"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Faculty</label>
+                    <select
+                      value={formData.faculty_id}
+                      onChange={(e) => setFormData({ ...formData, faculty_id: e.target.value })}
+                    >
+                      <option value="">Select Faculty</option>
+                      {faculties.map((faculty) => (
+                        <option key={faculty.id} value={faculty.id}>
+                          {faculty.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Venue *</label>
+                    <input
+                      type="text"
+                      value={formData.venue}
+                      onChange={(e) => setFormData({ ...formData, venue: e.target.value })}
+                      placeholder="e.g., Room 101, Building A"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Scheduled Time *</label>
+                    <input
+                      type="text"
+                      value={formData.scheduled_time}
+                      onChange={(e) => setFormData({ ...formData, scheduled_time: e.target.value })}
+                      placeholder="e.g., 9:00 AM - 11:00 AM"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Students Present *</label>
+                    <input
+                      type="number"
+                      value={formData.actual_students_present}
+                      onChange={(e) => setFormData({ ...formData, actual_students_present: e.target.value })}
+                      min="0"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Total Registered Students *</label>
+                    <input
+                      type="number"
+                      value={formData.total_registered_students}
+                      onChange={(e) => setFormData({ ...formData, total_registered_students: e.target.value })}
+                      min="1"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Topic Taught *</label>
+                  <input
+                    type="text"
+                    value={formData.topic_taught}
+                    onChange={(e) => setFormData({ ...formData, topic_taught: e.target.value })}
+                    placeholder="Enter the topic covered in this lecture"
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Learning Outcomes *</label>
+                  <textarea
+                    value={formData.learning_outcomes}
+                    onChange={(e) => setFormData({ ...formData, learning_outcomes: e.target.value })}
+                    placeholder="Describe what students should have learned..."
+                    rows="4"
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Recommendations *</label>
+                  <textarea
+                    value={formData.recommendations}
+                    onChange={(e) => setFormData({ ...formData, recommendations: e.target.value })}
+                    placeholder="Any recommendations for improvement..."
+                    rows="4"
+                    required
+                  />
+                </div>
+
+                <div className="form-actions">
+                  <button type="button" onClick={() => setShowForm(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit">Submit Report</button>
+                </div>
               </form>
             </div>
           </div>
         )}
 
+        {/* Challenge Form Modal */}
         {showChallengeForm && (
           <div className="modal-overlay">
             <div className="modal-content">
               <h2>Report Teaching Challenge</h2>
               <form onSubmit={handleChallengeSubmit}>
-                {/* Form content remains the same */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Module *</label>
+                    <select
+                      value={challengeFormData.module_id}
+                      onChange={(e) => handleChallengeModuleChange(e.target.value)}
+                      required
+                    >
+                      <option value="">Select Module</option>
+                      {myModules.map((module) => (
+                        <option key={module.id} value={module.id}>
+                          {module.name} ({module.program_code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Program</label>
+                    <input
+                      type="text"
+                      value={programs.find((p) => p.id == challengeFormData.program_id)?.program_name || ""}
+                      disabled
+                      placeholder="Auto-filled from module selection"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Challenge Type *</label>
+                    <select
+                      value={challengeFormData.challenge_type}
+                      onChange={(e) => setChallengeFormData({ ...challengeFormData, challenge_type: e.target.value })}
+                      required
+                    >
+                      <option value="">Select Type</option>
+                      <option value="attendance">Low Attendance</option>
+                      <option value="resources">Lack of Resources</option>
+                      <option value="technical">Technical Issues</option>
+                      <option value="student_engagement">Student Engagement</option>
+                      <option value="content_coverage">Content Coverage</option>
+                      <option value="time_management">Time Management</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Status</label>
+                    <select
+                      value={challengeFormData.status}
+                      onChange={(e) => setChallengeFormData({ ...challengeFormData, status: e.target.value })}
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="resolved">Resolved</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Description *</label>
+                  <textarea
+                    value={challengeFormData.description}
+                    onChange={(e) => setChallengeFormData({ ...challengeFormData, description: e.target.value })}
+                    placeholder="Describe the challenge in detail..."
+                    rows="4"
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Impact *</label>
+                  <textarea
+                    value={challengeFormData.impact}
+                    onChange={(e) => setChallengeFormData({ ...challengeFormData, impact: e.target.value })}
+                    placeholder="How is this affecting teaching and learning?"
+                    rows="3"
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Proposed Solution</label>
+                  <textarea
+                    value={challengeFormData.proposed_solution}
+                    onChange={(e) => setChallengeFormData({ ...challengeFormData, proposed_solution: e.target.value })}
+                    placeholder="What solutions do you suggest?"
+                    rows="3"
+                  />
+                </div>
+
+                <div className="form-actions">
+                  <button type="button" onClick={() => setShowChallengeForm(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit">Submit Challenge</button>
+                </div>
               </form>
             </div>
           </div>
         )}
 
-        {showAttendanceModal && selectedSlot && (
-          <div className="modal-overlay">
-            <div className="modal-content large-modal">
-              {/* Attendance modal content remains the same */}
+        {/* My Reports Section */}
+        <div className="reports-section">
+          <div className="section-header">
+            <h2>My Lecture Reports</h2>
+            <div className="header-actions">
+              <input
+                type="text"
+                placeholder="Search reports..."
+                value={searchReports}
+                onChange={(e) => setSearchReports(e.target.value)}
+                className="search-input"
+              />
+              <button onClick={exportReportsToExcel} className="btn-export" disabled={reports.length === 0}>
+                📥 Export to Excel
+              </button>
             </div>
           </div>
-        )}
+          {filteredReports.length === 0 ? (
+            <div className="empty-state">
+              <p>
+                {searchReports
+                  ? "No reports match your search."
+                  : 'No reports submitted yet. Click "New Report" to get started.'}
+              </p>
+            </div>
+          ) : (
+            <div className="reports-grid">
+              {filteredReports.map((report) => (
+                <div key={report.id} className="report-card">
+                  <div className="report-header">
+                    <h3>
+                      {report.module_name} - {report.program_name}
+                    </h3>
+                    <span className={`status-badge status-${report.status}`}>{report.status}</span>
+                  </div>
+                  <div className="report-details">
+                    <p>
+                      <strong>Date:</strong> {new Date(report.date_of_lecture).toLocaleDateString()}
+                    </p>
+                    <p>
+                      <strong>Week:</strong> {report.week_of_reporting}
+                    </p>
+                    {report.student_name && (
+                      <p>
+                        <strong>Student Name:</strong> {report.student_name}
+                      </p>
+                    )}
+                    {report.student_number && (
+                      <p>
+                        <strong>Student Number:</strong> {report.student_number}
+                      </p>
+                    )}
+                    <p>
+                      <strong>Attendance:</strong> {report.actual_students_present}/{report.total_registered_students}
+                    </p>
+                    <p>
+                      <strong>Venue:</strong> {report.venue}
+                    </p>
+                    <p>
+                      <strong>Time:</strong> {report.scheduled_time}
+                    </p>
+                    <p>
+                      <strong>Topic:</strong> {report.topic_taught}
+                    </p>
+                    {report.principal_feedback && (
+                      <div className="feedback-section">
+                        <h4>Principal Feedback:</h4>
+                        <p>{report.principal_feedback}</p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="report-content">
+                    <p>
+                      <strong>Learning Outcomes:</strong> {report.learning_outcomes}
+                    </p>
+                    <p>
+                      <strong>Recommendations:</strong> {report.recommendations}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Challenges Section */}
+        <div className="challenges-section">
+          <div className="section-header">
+            <h2>Teaching Challenges</h2>
+            <div className="header-actions">
+              <input
+                type="text"
+                placeholder="Search challenges..."
+                value={searchChallenges}
+                onChange={(e) => setSearchChallenges(e.target.value)}
+                className="search-input"
+              />
+              <button onClick={exportChallengesToExcel} className="btn-export" disabled={challenges.length === 0}>
+                📥 Export to Excel
+              </button>
+              {assignments.length > 0 && (
+                <button className="btn-secondary" onClick={() => setShowChallengeForm(true)}>
+                  + Report New Challenge
+                </button>
+              )}
+            </div>
+          </div>
+          {filteredChallenges.length === 0 ? (
+            <div className="empty-state">
+              <p>
+                {searchChallenges
+                  ? "No challenges match your search."
+                  : 'No challenges reported yet. Click "Report Challenge" to document any teaching challenges.'}
+              </p>
+            </div>
+          ) : (
+            <div className="challenges-grid">
+              {filteredChallenges.map((challenge) => (
+                <div key={challenge.id} className="challenge-card">
+                  <div className="challenge-header">
+                    <h3>
+                      {challenge.module_name} - {challenge.challenge_type}
+                    </h3>
+                    <div className="challenge-meta">
+                      <span className={`status-badge status-${challenge.status}`}>{challenge.status}</span>
+                      <span className="date-badge">{new Date(challenge.submitted_date).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+                  <div className="challenge-details">
+                    <p>
+                      <strong>Program:</strong> {challenge.program_name}
+                    </p>
+                    <p>
+                      <strong>Type:</strong>
+                      <span className={`type-badge type-${challenge.challenge_type}`}>{challenge.challenge_type}</span>
+                    </p>
+                  </div>
+                  <div className="challenge-content">
+                    <div className="content-section">
+                      <h4>Description:</h4>
+                      <p>{challenge.description}</p>
+                    </div>
+                    <div className="content-section">
+                      <h4>Impact:</h4>
+                      <p>{challenge.impact}</p>
+                    </div>
+                    {challenge.proposed_solution && (
+                      <div className="content-section">
+                        <h4>Proposed Solution:</h4>
+                        <p>{challenge.proposed_solution}</p>
+                      </div>
+                    )}
+                    {challenge.admin_feedback && (
+                      <div className="feedback-section">
+                        <h4>Admin Feedback:</h4>
+                        <p>{challenge.admin_feedback}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
