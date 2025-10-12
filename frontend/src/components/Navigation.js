@@ -203,22 +203,7 @@ const Navigation = () => {
                 <span className="nav-icon">📊</span>
                 Dashboard
               </Link>
-              <Link 
-                to="/courses" 
-                className="mobile-nav-link"
-                onClick={() => setIsMenuOpen(false)}
-              >
-                <span className="nav-icon">📚</span>
-                Courses
-              </Link>
-              <Link 
-                to="/reports" 
-                className="mobile-nav-link"
-                onClick={() => setIsMenuOpen(false)}
-              >
-                <span className="nav-icon">📝</span>
-                Reports
-              </Link>
+              
               <Link 
                 to="/profile" 
                 className="mobile-nav-link"
