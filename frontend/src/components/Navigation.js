@@ -11,7 +11,7 @@ const Navigation = () => {
   const { user, logout, isAuthenticated } = useAuth();
 
   // Hide nav on landing page when not authenticated
-  if (location.pathname === "/" && !isAuthenticated()) {
+  if (location.pathname === "/" && !isAuthenticated) {
     return null;
   }
 
@@ -36,8 +36,8 @@ const Navigation = () => {
     const colors = {
       student: "#60a5fa",
       lecturer: "#34d399",
-      'principal-lecturer': "#f59e0b",
-      'program-leader': "#a78bfa",
+      'principal lecturer': "#f59e0b",
+      'program leader': "#a78bfa",
       admin: "#ef4444"
     };
     return colors[role?.toLowerCase()] || "#6b7280";
@@ -57,7 +57,7 @@ const Navigation = () => {
 
         {/* Desktop Navigation */}
         <div className="nav-links">
-          {isAuthenticated() ? (
+          {isAuthenticated ? (
             <>
               <div className="nav-main-links">
                 <Link 
@@ -174,7 +174,7 @@ const Navigation = () => {
 
         {/* Mobile Navigation */}
         <div className={`mobile-nav ${isMenuOpen ? 'active' : ''}`}>
-          {isAuthenticated() ? (
+          {isAuthenticated ? (
             <>
               {/* Mobile User Info */}
               <div className="mobile-user-header">

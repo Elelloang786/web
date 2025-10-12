@@ -2,7 +2,7 @@
 import axios from "axios";
 
 const API = axios.create({ 
-  baseURL: "http://localhost:2000/api" 
+  baseURL: "https://my-backend-6n3k.onrender.com/api" 
 });
 
 // Add token to requests automatically

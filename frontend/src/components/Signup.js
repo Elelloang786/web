@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import API from "../api";
 import "./styles/styles.css";
 
 const Signup = () => {
@@ -16,45 +17,46 @@ const Signup = () => {
   
   const [faculties, setFaculties] = useState([]);
   const [programs, setPrograms] = useState([]);
+  const [allPrograms, setAllPrograms] = useState([]);
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [passwordStrength, setPasswordStrength] = useState({ score: 0, text: '' });
+  const [dataLoading, setDataLoading] = useState(true);
 
   const { signup, loading } = useAuth();
   const navigate = useNavigate();
 
-  // Hardcoded faculties and programs data
-  const facultiesData = [
-    { id: 1, name: "Business" },
-    { id: 2, name: "Computer" },
-    { id: 3, name: "Design" },
-    { id: 4, name: "Tourism" }
-  ];
-
-  const programsData = {
-    1: [ // Business
-      { id: 6, name: "International Business" },
-      { id: 7, name: "Business Management" }
-    ],
-    2: [ // Computer
-      { id: 1, name: "Software Engineering" },
-      { id: 2, name: "BSc in IT" },
-      { id: 3, name: "IT" }
-    ],
-    3: [ // Design
-      { id: 4, name: "Graphics Design" },
-      { id: 5, name: "Architecture" }
-    ],
-    4: [ // Tourism
-      { id: 8, name: "Hotel Management" },
-      { id: 9, name: "Tourism Management" }
-    ]
-  };
+  // Fetch faculties and programs on mount
+  useEffect(() => {
+    fetchInitialData();
+  }, []);
 
   useEffect(() => {
-    setFaculties(facultiesData);
     calculatePasswordStrength(formData.password);
   }, [formData.password]);
+
+  const fetchInitialData = async () => {
+    try {
+      setDataLoading(true);
+      
+      // Fetch faculties
+      const facultiesRes = await API.get('/faculties');
+      setFaculties(facultiesRes.data);
+
+      // Fetch all programs
+      const programsRes = await API.get('/programs');
+      setAllPrograms(programsRes.data);
+
+      console.log('✅ Loaded faculties:', facultiesRes.data.length);
+      console.log('✅ Loaded programs:', programsRes.data.length);
+      
+    } catch (error) {
+      console.error('❌ Failed to load data:', error);
+      setErrors({ submit: 'Failed to load form data. Please refresh the page.' });
+    } finally {
+      setDataLoading(false);
+    }
+  };
 
   const calculatePasswordStrength = (password) => {
     let score = 0;
@@ -104,7 +106,8 @@ const Signup = () => {
       newErrors.role_id = "Please select a role";
     }
     
-    if (formData.role_id === "4") {
+    // Student role validation
+    if (formData.role_id === "Student") {
       if (!formData.faculty_id) {
         newErrors.faculty_id = "Please select a faculty";
       }
@@ -123,8 +126,12 @@ const Signup = () => {
     setErrors(prev => ({ ...prev, faculty_id: "", program_id: "" }));
     
     if (facultyId) {
-      const facultyPrograms = programsData[facultyId] || [];
+      // Filter programs by selected faculty (_id or id field)
+      const facultyPrograms = allPrograms.filter(p => 
+        (p.faculty_id === facultyId) || (p.faculty_id?._id === facultyId)
+      );
       setPrograms(facultyPrograms);
+      console.log('📚 Programs for faculty:', facultyPrograms.length);
     } else {
       setPrograms([]);
     }
@@ -132,7 +139,6 @@ const Signup = () => {
 
   const handleInputChange = (field, value) => {
     setFormData(prev => ({ ...prev, [field]: value }));
-    // Clear field error when user starts typing
     if (errors[field]) {
       setErrors(prev => ({ ...prev, [field]: "" }));
     }
@@ -143,17 +149,36 @@ const Signup = () => {
     
     if (!validateForm()) return;
     
-    // Remove confirmPassword before sending to API
+    // Remove confirmPassword before sending
     const { confirmPassword, ...submitData } = formData;
+    
+    console.log('📤 Submitting signup data:', submitData);
+    
     const result = await signup(submitData);
     
     if (result.success) {
       alert("Registration Successful! You can now login.");
       navigate('/login');
     } else {
-      setErrors({ submit: result.error });
+      setErrors({ submit: result.error || 'Registration failed' });
     }
   };
+
+  if (dataLoading) {
+    return (
+      <div className="auth-container">
+        <div className="auth-card">
+          <div className="auth-header">
+            <div className="auth-logo">
+              <span className="logo-icon">🎓</span>
+            </div>
+            <h1 className="auth-title">Loading...</h1>
+            <p className="auth-subtitle">Please wait while we load the form</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="auth-container">
@@ -267,10 +292,10 @@ const Signup = () => {
               onChange={(e) => handleInputChange('role_id', e.target.value)}
             >
               <option value="">Select your role</option>
-              <option value="1">Lecturer</option>
-              <option value="2">Program Leader</option>
-              <option value="3">Principal Lecturer</option>
-              <option value="4">Student</option>
+              <option value="Lecturer">Lecturer</option>
+              <option value="Program Leader">Program Leader</option>
+              <option value="Principal Lecturer">Principal Lecturer</option>
+              <option value="Student">Student</option>
             </select>
             {errors.role_id && (
               <div className="error-message">
@@ -280,7 +305,7 @@ const Signup = () => {
             )}
           </div>
 
-          {formData.role_id === "4" && (
+          {formData.role_id === "Student" && (
             <div className="conditional-fields">
               <h3 className="conditional-title">Student Information</h3>
               
@@ -293,7 +318,9 @@ const Signup = () => {
                 >
                   <option value="">Select Faculty</option>
                   {faculties.map(f => (
-                    <option key={f.id} value={f.id}>{f.name}</option>
+                    <option key={f._id || f.id} value={f._id || f.id}>
+                      {f.name}
+                    </option>
                   ))}
                 </select>
                 {errors.faculty_id && (
@@ -314,7 +341,9 @@ const Signup = () => {
                   >
                     <option value="">Select Program</option>
                     {programs.map(p => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
+                      <option key={p._id || p.id} value={p._id || p.id}>
+                        {p.program_name} ({p.program_code})
+                      </option>
                     ))}
                   </select>
                   {errors.program_id && (
